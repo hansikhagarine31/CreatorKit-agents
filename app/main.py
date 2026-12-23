@@ -15,7 +15,8 @@ from app.fake_crew import (
 )
 from app.jobs import Runners
 from app.redis_queue import RedisQueue
-from app.storage import make_source_deleter, make_source_reader
+from app.reel import make_fake_reel_runner, make_reel_runner
+from app.storage import make_source_deleter, make_source_reader, make_video_reader
 from app.transcribe import make_transcribe_runner
 from app.worker import Worker
 
@@ -28,6 +29,7 @@ FAKE_MODEL_NAME = "fake-crew"
 def build_runners(settings: Settings) -> Runners:
     """The fake crews when USE_FAKE_CREW is on (no model calls), otherwise Gemini."""
     read_source = make_source_reader(settings)
+    read_video = make_video_reader(settings)
     delete_source = make_source_deleter(settings)
     if settings.use_fake_crew:
         log.warning("USE_FAKE_CREW is on: jobs get sample posts and no model is called.")
@@ -36,6 +38,8 @@ def build_runners(settings: Settings) -> Runners:
             plan=make_fake_plan_runner(delay),
             repurpose=make_fake_repurpose_runner(delay),
             review=make_fake_review_runner(delay),
+            analyze=make_fake_reel_runner(delay),
+            read_video=read_video,
             transcribe=make_fake_transcribe_runner(delay),
             read_source=read_source,
             delete_source=delete_source,
@@ -55,6 +59,10 @@ def build_runners(settings: Settings) -> Runners:
         plan=make_plan_runner(*model),
         repurpose=make_repurpose_runner(*model),
         review=make_review_runner(*model),
+        analyze=make_reel_runner(
+            settings.llm_model, settings.gemini_api_key, settings.llm_fallback_model
+        ),
+        read_video=read_video,
         transcribe=make_transcribe_runner(*model[:2], fallback_model=settings.llm_fallback_model),
         read_source=read_source,
         delete_source=delete_source,

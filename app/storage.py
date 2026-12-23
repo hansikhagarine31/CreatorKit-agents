@@ -1,6 +1,7 @@
 """Reading and deleting uploaded files: in S3 when S3_BUCKET is set, otherwise the local folder."""
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import boto3
@@ -96,3 +97,8 @@ def make_source_deleter(settings: Settings) -> SourceDeleter:
     if settings.s3_bucket:
         return make_s3_deleter(settings.s3_bucket, settings.aws_region)
     return make_local_deleter(settings.upload_dir)
+
+
+def make_video_reader(settings: Settings) -> SourceReader:
+    """Reads uploaded videos for analyze jobs, up to MAX_VIDEO_MB (same limit as api/)."""
+    return partial(make_source_reader(settings), max_bytes=settings.max_video_mb * 1024 * 1024)

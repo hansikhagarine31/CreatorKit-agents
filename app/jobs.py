@@ -21,9 +21,11 @@ from app.crew import (
     ReviewRunner,
     TranscribeRunner,
 )
+from app.reel import REEL_STEPS, ReelRunner, analysis_result
 from app.resilience import BUSY_MESSAGE, is_overloaded
 from app.review import NEEDS_LOGS_MESSAGE, ReviewCheckFailed, check_review, has_logs, review_result
 from app.schemas import (
+    AnalyzeInput,
     BrandVoice,
     DraftSet,
     PlanInput,
@@ -41,7 +43,7 @@ from app.voice import voice_warnings
 log = logging.getLogger(__name__)
 
 # Job types this service runs.
-SUPPORTED_TYPES = ["plan", "repurpose", "review", "transcribe"]
+SUPPORTED_TYPES = ["plan", "repurpose", "review", "transcribe", "analyze"]
 # Plan jobs tell the Trend-scout which ideas the user posted recently, so it won't repeat them.
 IDEAS_LOOKBACK_DAYS = 14
 MAX_PREVIOUS_IDEAS = 60
@@ -49,6 +51,7 @@ STEPS = {
     "plan": PLAN_STEPS,
     "repurpose": REPURPOSE_STEPS,
     "review": REVIEW_STEPS,
+    "analyze": REEL_STEPS,
     "transcribe": TRANSCRIBE_STEPS,
 }
 
@@ -60,6 +63,8 @@ class Runners:
     plan: PlanRunner | None = None
     repurpose: RepurposeRunner | None = None
     review: ReviewRunner | None = None
+    analyze: ReelRunner | None = None
+    read_video: SourceReader | None = None  # for analyze jobs
     transcribe: TranscribeRunner | None = None
     read_source: SourceReader | None = None  # for repurpose jobs and transcribe audio
     delete_source: SourceDeleter | None = None  # removes a transcribe job's audio when done
@@ -267,6 +272,20 @@ def _run_review(db: Database, job: dict, runners: Runners) -> dict:
     return review_result(review, review_input, window)
 
 
+def _run_analyze(db: Database, job: dict, runners: Runners) -> dict:
+    job_input = _read_input(AnalyzeInput, job)
+    if runners.read_video is None:
+        raise JobFailed("This agents service can't read uploaded videos.")
+    try:
+        video = runners.read_video(job_input.video.key)
+    except SourceError as err:
+        raise JobFailed(str(err)) from err
+    if not video:
+        raise JobFailed("The uploaded video is empty. Upload it again.")
+    analysis = runners.analyze(job_input, video, _step_reporter(db, job))
+    return analysis_result(analysis, job_input)
+
+
 def _delete_audio(runners: Runners, key: str) -> None:
     if runners.delete_source is None:
         return
@@ -299,6 +318,7 @@ RUN = {
     "plan": _run_plan,
     "repurpose": _run_repurpose,
     "review": _run_review,
+    "analyze": _run_analyze,
     "transcribe": _run_transcribe,
 }
 
